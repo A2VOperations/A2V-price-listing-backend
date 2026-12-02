@@ -424,18 +424,121 @@ export async function getBindingRates(req, res) {
   }
 }
 
+// POST /api/masters/binding-rates (Admin Only)
+export async function createBindingRate(req, res) {
+  try {
+    const {
+      bindingType,
+      bindingCode,
+      finishedSizeCategory = "All",
+      ratePerUnit,
+      unitType = "per_book",
+      includesCoverAndGatta = true,
+      description = "",
+    } = req.body || {};
+
+    if (!bindingType || !String(bindingType).trim()) {
+      return res.status(400).json({ success: false, message: "Binding style name is required." });
+    }
+    if (ratePerUnit === undefined || isNaN(Number(ratePerUnit)) || Number(ratePerUnit) < 0) {
+      return res.status(400).json({ success: false, message: "Valid ratePerUnit is required." });
+    }
+
+    const cleanType = String(bindingType).trim();
+    const rawCode = bindingCode && String(bindingCode).trim()
+      ? String(bindingCode).trim()
+      : `BIND_${cleanType.replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_|_$/g, "")}_${Date.now().toString().slice(-4)}`;
+    const normalizedCode = rawCode.toUpperCase().replace(/\s+/g, "_");
+
+    const existing = await BindingRateMaster.findOne({ bindingCode: normalizedCode });
+    if (existing) {
+      if (existing.isActive) {
+        return res.status(409).json({
+          success: false,
+          message: `Binding code '${normalizedCode}' already exists.`,
+        });
+      }
+      existing.bindingType = cleanType;
+      existing.finishedSizeCategory = finishedSizeCategory || "All";
+      existing.ratePerUnit = Number(ratePerUnit);
+      existing.unitType = unitType || "per_book";
+      existing.includesCoverAndGatta = Boolean(includesCoverAndGatta);
+      existing.description = description || "";
+      existing.isActive = true;
+      await existing.save();
+      return res.status(201).json({
+        success: true,
+        message: `Binding rate '${cleanType}' created successfully.`,
+        data: existing,
+      });
+    }
+
+    const created = await BindingRateMaster.create({
+      bindingType: cleanType,
+      bindingCode: normalizedCode,
+      finishedSizeCategory: finishedSizeCategory || "All",
+      ratePerUnit: Number(ratePerUnit),
+      unitType: unitType || "per_book",
+      includesCoverAndGatta: Boolean(includesCoverAndGatta),
+      description: description || "",
+      isActive: true,
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: `Binding rate '${cleanType}' created successfully.`,
+      data: created,
+    });
+  } catch (error) {
+    console.error("Create Binding Rate error:", error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+}
+
 // PUT /api/masters/binding-rates/:bindingCode (Admin Only)
 export async function updateBindingRate(req, res) {
   try {
     const { bindingCode } = req.params;
-    const { ratePerUnit } = req.body || {};
-    if (ratePerUnit === undefined || isNaN(Number(ratePerUnit))) {
+    const {
+      bindingType,
+      finishedSizeCategory,
+      ratePerUnit,
+      unitType,
+      includesCoverAndGatta,
+      description,
+    } = req.body || {};
+
+    if (ratePerUnit !== undefined && (isNaN(Number(ratePerUnit)) || Number(ratePerUnit) < 0)) {
       return res.status(400).json({ success: false, message: "Valid ratePerUnit is required." });
+    }
+
+    const updateFields = {};
+    if (bindingType !== undefined && String(bindingType).trim()) {
+      updateFields.bindingType = String(bindingType).trim();
+    }
+    if (finishedSizeCategory !== undefined) {
+      updateFields.finishedSizeCategory = String(finishedSizeCategory).trim() || "All";
+    }
+    if (ratePerUnit !== undefined) {
+      updateFields.ratePerUnit = Number(ratePerUnit);
+    }
+    if (unitType !== undefined) {
+      updateFields.unitType = unitType;
+    }
+    if (includesCoverAndGatta !== undefined) {
+      updateFields.includesCoverAndGatta = Boolean(includesCoverAndGatta);
+    }
+    if (description !== undefined) {
+      updateFields.description = description;
+    }
+
+    if (Object.keys(updateFields).length === 0) {
+      return res.status(400).json({ success: false, message: "No fields provided to update." });
     }
 
     const updated = await BindingRateMaster.findOneAndUpdate(
       { bindingCode: bindingCode.toUpperCase() },
-      { $set: { ratePerUnit: Number(ratePerUnit) } },
+      { $set: updateFields },
       { new: true }
     );
 
@@ -446,6 +549,27 @@ export async function updateBindingRate(req, res) {
     return res.json({ success: true, message: `Binding rate updated.`, data: updated });
   } catch (error) {
     console.error("Update Binding Rate error:", error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+// DELETE /api/masters/binding-rates/:bindingCode (Admin Only)
+export async function deleteBindingRate(req, res) {
+  try {
+    const { bindingCode } = req.params;
+    const deleted = await BindingRateMaster.findOneAndUpdate(
+      { bindingCode: bindingCode.toUpperCase() },
+      { $set: { isActive: false } },
+      { new: true }
+    );
+
+    if (!deleted) {
+      return res.status(404).json({ success: false, message: "Binding rate code not found." });
+    }
+
+    return res.json({ success: true, message: `Binding rate '${deleted.bindingType}' deleted.` });
+  } catch (error) {
+    console.error("Delete Binding Rate error:", error);
     return res.status(500).json({ success: false, message: error.message });
   }
 }

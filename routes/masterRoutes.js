@@ -9,7 +9,9 @@ import {
   getPrintingRates,
   updatePrintingRate,
   getBindingRates,
+  createBindingRate,
   updateBindingRate,
+  deleteBindingRate,
   getFinishingRates,
   updateFinishingRate,
 } from "../controllers/masterController.js";
@@ -31,7 +33,9 @@ router.put("/printing-rates/:rateKey", requireManagerOrAdmin, updatePrintingRate
 
 // Binding Rates
 router.get("/binding-rates", getBindingRates);
+router.post("/binding-rates", requireManagerOrAdmin, createBindingRate);
 router.put("/binding-rates/:bindingCode", requireManagerOrAdmin, updateBindingRate);
+router.delete("/binding-rates/:bindingCode", requireManagerOrAdmin, deleteBindingRate);
 
 // Finishing Rates (Numbering & Punching)
 router.get("/finishing-rates", getFinishingRates);
