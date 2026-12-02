@@ -78,6 +78,23 @@ export async function getPaperMasters(req, res) {
   }
 }
 
+function normalizeDefaultPlies(rawPlies) {
+  if (!Array.isArray(rawPlies)) return [];
+  const valid = rawPlies
+    .map((n) => Number(n))
+    .filter((n) => [1, 2, 3, 4].includes(n));
+  return Array.from(new Set(valid)).sort((a, b) => a - b);
+}
+
+async function clearDefaultPliesFromOthers(plyNumbers, excludePaperId = null) {
+  if (!plyNumbers || plyNumbers.length === 0) return;
+  const filter = { defaultPlies: { $in: plyNumbers } };
+  if (excludePaperId) {
+    filter._id = { $ne: excludePaperId };
+  }
+  await PaperMaster.updateMany(filter, { $pull: { defaultPlies: { $in: plyNumbers } } });
+}
+
 // POST /api/masters/papers (Create a new Sheet in database)
 export async function createPaperMaster(req, res) {
   try {
@@ -90,6 +107,7 @@ export async function createPaperMaster(req, res) {
       looseSheetRate = 0,
       reamRate = 0,
       description = "",
+      defaultPlies,
     } = req.body || {};
 
     if (!rawWidthInch || !rawHeightInch || !gsm) {
@@ -101,7 +119,12 @@ export async function createPaperMaster(req, res) {
 
     const cleanType = String(paperType || "General").trim();
     const cleanColour = String(colour || "White").trim();
+    const cleanDefaultPlies = normalizeDefaultPlies(defaultPlies);
     const code = `PAP-${Number(rawWidthInch)}x${Number(rawHeightInch)}-${Number(gsm)}-${cleanType.toUpperCase().slice(0, 4)}-${cleanColour.toUpperCase().slice(0, 3)}-${Date.now().toString().slice(-4)}`;
+
+    if (cleanDefaultPlies.length > 0) {
+      await clearDefaultPliesFromOthers(cleanDefaultPlies);
+    }
 
     const paper = await PaperMaster.create({
       code,
@@ -113,6 +136,7 @@ export async function createPaperMaster(req, res) {
       looseSheetRate: Number(looseSheetRate) || 0,
       reamRate: Number(reamRate) || 0,
       description: description || `${cleanType} paper ${rawWidthInch}"x${rawHeightInch}" ${gsm} GSM ${cleanColour}`,
+      defaultPlies: cleanDefaultPlies,
       isActive: true,
     });
 
@@ -163,6 +187,7 @@ export async function updatePaperMaster(req, res) {
       looseSheetRate,
       reamRate,
       description,
+      defaultPlies,
     } = req.body || {};
 
     const paper = await PaperMaster.findById(id);
@@ -181,6 +206,11 @@ export async function updatePaperMaster(req, res) {
     if (looseSheetRate !== undefined) paper.looseSheetRate = Number(looseSheetRate);
     if (reamRate !== undefined) paper.reamRate = Number(reamRate);
     if (description !== undefined) paper.description = description;
+    if (defaultPlies !== undefined) {
+      const cleanDefaultPlies = normalizeDefaultPlies(defaultPlies);
+      await clearDefaultPliesFromOthers(cleanDefaultPlies, paper._id);
+      paper.defaultPlies = cleanDefaultPlies;
+    }
 
     await paper.save();
 
@@ -224,6 +254,45 @@ export async function updatePaperMaster(req, res) {
     });
   } catch (error) {
     console.error("Update Paper Master error:", error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+// PUT /api/masters/papers/default-plies
+export async function updateDefaultPlySheets(req, res) {
+  try {
+    const { defaults } = req.body || {};
+    if (!defaults || typeof defaults !== "object") {
+      return res.status(400).json({
+        success: false,
+        message: "defaults object mapping ply numbers (1-4) to paper IDs is required.",
+      });
+    }
+
+    for (const plyKey of ["1", "2", "3", "4"]) {
+      if (!(plyKey in defaults)) continue;
+      const plyNum = Number(plyKey);
+      const paperId = defaults[plyKey];
+
+      await PaperMaster.updateMany(
+        { defaultPlies: plyNum },
+        { $pull: { defaultPlies: plyNum } }
+      );
+
+      if (paperId && mongoose.Types.ObjectId.isValid(paperId)) {
+        await PaperMaster.findOneAndUpdate(
+          { _id: paperId, isActive: true },
+          { $addToSet: { defaultPlies: plyNum } }
+        );
+      }
+    }
+
+    return res.json({
+      success: true,
+      message: "Default paper sheets for 1–4 ply updated successfully.",
+    });
+  } catch (error) {
+    console.error("Update Default Ply Sheets error:", error);
     return res.status(500).json({ success: false, message: error.message });
   }
 }

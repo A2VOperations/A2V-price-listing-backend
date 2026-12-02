@@ -63,6 +63,16 @@ const paperMasterSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    defaultPlies: {
+      type: [Number],
+      default: [],
+      validate: {
+        validator: function (arr) {
+          return Array.isArray(arr) && arr.every((n) => [1, 2, 3, 4].includes(n));
+        },
+        message: "defaultPlies can only contain ply numbers 1, 2, 3, or 4.",
+      },
+    },
     isActive: {
       type: Boolean,
       default: true,

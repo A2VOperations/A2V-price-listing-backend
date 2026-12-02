@@ -3,6 +3,7 @@ import {
   getPaperMasters,
   createPaperMaster,
   updatePaperMaster,
+  updateDefaultPlySheets,
   deletePaperMaster,
   updatePaperRate,
   getPrintingRates,
@@ -19,6 +20,7 @@ const router = express.Router();
 // Papers & Rates (Viewable by authenticated users; editable by Manager or Admin)
 router.get("/papers", getPaperMasters);
 router.post("/papers", requireManagerOrAdmin, createPaperMaster);
+router.put("/papers/default-plies", requireManagerOrAdmin, updateDefaultPlySheets);
 router.put("/papers/:id", requireManagerOrAdmin, updatePaperMaster);
 router.delete("/papers/:id", requireManagerOrAdmin, deletePaperMaster);
 router.post("/papers/rate", requireManagerOrAdmin, updatePaperRate);
