@@ -4,6 +4,7 @@ import PaperRate from "../models/PaperRate.js";
 import PrintingRateMaster from "../models/PrintingRateMaster.js";
 import BindingRateMaster from "../models/BindingRateMaster.js";
 import FinishingRateMaster from "../models/FinishingRateMaster.js";
+import BookSizeMaster from "../models/BookSizeMaster.js";
 import { verifyToken } from "../utils/authUtils.js";
 
 function getRequesterRole(req) {
@@ -424,6 +425,38 @@ export async function getBindingRates(req, res) {
   }
 }
 
+function sanitizePlyRates(rawPlyRates, fallbackRate = 0) {
+  const base = Number(fallbackRate) || 0;
+  const out = { 1: base, 2: base, 3: base, 4: base };
+  if (rawPlyRates && typeof rawPlyRates === "object") {
+    for (const k of ["1", "2", "3", "4"]) {
+      const val = rawPlyRates[k];
+      if (val !== undefined && val !== null && val !== "" && !isNaN(Number(val)) && Number(val) >= 0) {
+        out[Number(k)] = Number(val);
+      }
+    }
+  }
+  return out;
+}
+
+function sanitizeSizePlyRates(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  return rawList
+    .filter((item) => item && String(item.sizeId || "").trim())
+    .map((item) => {
+      const entry = {
+        sizeId: String(item.sizeId).trim().toLowerCase(),
+        sizeName: String(item.sizeName || item.sizeId).trim(),
+      };
+      for (const k of ["ply1", "ply2", "ply3", "ply4"]) {
+        if (item[k] !== undefined && item[k] !== null && item[k] !== "" && !isNaN(Number(item[k])) && Number(item[k]) >= 0) {
+          entry[k] = Number(item[k]);
+        }
+      }
+      return entry;
+    });
+}
+
 // POST /api/masters/binding-rates (Admin Only)
 export async function createBindingRate(req, res) {
   try {
@@ -432,6 +465,8 @@ export async function createBindingRate(req, res) {
       bindingCode,
       finishedSizeCategory = "All",
       ratePerUnit,
+      plyRates,
+      sizePlyRates,
       unitType = "per_book",
       includesCoverAndGatta = true,
       description = "",
@@ -440,11 +475,14 @@ export async function createBindingRate(req, res) {
     if (!bindingType || !String(bindingType).trim()) {
       return res.status(400).json({ success: false, message: "Binding style name is required." });
     }
-    if (ratePerUnit === undefined || isNaN(Number(ratePerUnit)) || Number(ratePerUnit) < 0) {
+    const baseRate = ratePerUnit !== undefined && ratePerUnit !== "" ? Number(ratePerUnit) : Number(plyRates?.[1] ?? plyRates?.["1"]);
+    if (isNaN(baseRate) || baseRate < 0) {
       return res.status(400).json({ success: false, message: "Valid ratePerUnit is required." });
     }
 
     const cleanType = String(bindingType).trim();
+    const cleanPlyRates = sanitizePlyRates(plyRates, baseRate);
+    const cleanSizePlyRates = sanitizeSizePlyRates(sizePlyRates);
     const rawCode = bindingCode && String(bindingCode).trim()
       ? String(bindingCode).trim()
       : `BIND_${cleanType.replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_|_$/g, "")}_${Date.now().toString().slice(-4)}`;
@@ -460,7 +498,9 @@ export async function createBindingRate(req, res) {
       }
       existing.bindingType = cleanType;
       existing.finishedSizeCategory = finishedSizeCategory || "All";
-      existing.ratePerUnit = Number(ratePerUnit);
+      existing.ratePerUnit = baseRate;
+      existing.plyRates = cleanPlyRates;
+      existing.sizePlyRates = cleanSizePlyRates;
       existing.unitType = unitType || "per_book";
       existing.includesCoverAndGatta = Boolean(includesCoverAndGatta);
       existing.description = description || "";
@@ -477,7 +517,9 @@ export async function createBindingRate(req, res) {
       bindingType: cleanType,
       bindingCode: normalizedCode,
       finishedSizeCategory: finishedSizeCategory || "All",
-      ratePerUnit: Number(ratePerUnit),
+      ratePerUnit: baseRate,
+      plyRates: cleanPlyRates,
+      sizePlyRates: cleanSizePlyRates,
       unitType: unitType || "per_book",
       includesCoverAndGatta: Boolean(includesCoverAndGatta),
       description: description || "",
@@ -503,6 +545,8 @@ export async function updateBindingRate(req, res) {
       bindingType,
       finishedSizeCategory,
       ratePerUnit,
+      plyRates,
+      sizePlyRates,
       unitType,
       includesCoverAndGatta,
       description,
@@ -521,6 +565,16 @@ export async function updateBindingRate(req, res) {
     }
     if (ratePerUnit !== undefined) {
       updateFields.ratePerUnit = Number(ratePerUnit);
+    }
+    if (plyRates !== undefined) {
+      const fallback = updateFields.ratePerUnit ?? Number(plyRates?.[1] ?? plyRates?.["1"] ?? 0);
+      updateFields.plyRates = sanitizePlyRates(plyRates, fallback);
+      if (updateFields.ratePerUnit === undefined) {
+        updateFields.ratePerUnit = updateFields.plyRates[1];
+      }
+    }
+    if (sizePlyRates !== undefined) {
+      updateFields.sizePlyRates = sanitizeSizePlyRates(sizePlyRates);
     }
     if (unitType !== undefined) {
       updateFields.unitType = unitType;
@@ -607,6 +661,216 @@ export async function updateFinishingRate(req, res) {
     return res.json({ success: true, message: `Finishing rate updated.`, data: updated });
   } catch (error) {
     console.error("Update Finishing Rate error:", error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+// ----------------- BOOK SIZES (BILL BOOK DIMENSIONS & YIELD) -----------------
+
+const DEFAULT_BOOK_SIZES_SEED = [
+  { sizeId: "a4", name: "A4", dimensions: '8.27" × 11.69"', widthInch: 8.27, heightInch: 11.69, rawSheetWidth: 18, rawSheetHeight: 22, yieldPerSheet: 4, group: "ISO A-Series", tag: "Office Invoice", description: "Standard Office Invoice & Order Book (4 out of 18×22 Sheet)", sortOrder: 1 },
+  { sizeId: "a5", name: "A5", dimensions: '5.83" × 8.27"', widthInch: 5.83, heightInch: 8.27, rawSheetWidth: 18, rawSheetHeight: 22, yieldPerSheet: 8, group: "ISO A-Series", tag: "Cash Memo", description: "Standard Retail Cash Memo & Receipt Book (8 out of 18×22 Sheet)", sortOrder: 2 },
+  { sizeId: "a6", name: "A6", dimensions: '4.13" × 5.83"', widthInch: 4.13, heightInch: 5.83, rawSheetWidth: 18, rawSheetHeight: 22, yieldPerSheet: 16, group: "ISO A-Series", tag: "Pocket Slip / Token", description: "Pocket Receipt, Delivery Slip & Token Book (16 out of 18×22 Sheet)", sortOrder: 3 },
+  { sizeId: "half-letter", name: "Half Letter", dimensions: '5.50" × 8.50"', widthInch: 5.5, heightInch: 8.5, rawSheetWidth: 18, rawSheetHeight: 22, yieldPerSheet: 8, group: "Office & Letter", tag: "Half Letter Memo", description: "Half Letter Memo & Counter Voucher Book (8 out of 18×22 Sheet)", sortOrder: 4 },
+  { sizeId: "legal", name: "Legal", dimensions: '8.50" × 14.00"', widthInch: 8.5, heightInch: 14.0, rawSheetWidth: 23, rawSheetHeight: 36, yieldPerSheet: 6, group: "Office & Letter", tag: "Legal Agreement", description: "Full Size Agreement & Advocate Form Book (6 out of 23×36 Sheet)", sortOrder: 5 },
+  { sizeId: "1-4", name: "1/4", dimensions: '8.50" × 10.50"', widthInch: 8.5, heightInch: 10.5, rawSheetWidth: 18, rawSheetHeight: 22, yieldPerSheet: 4, group: "Fractional Demy", tag: "1/4th Demy Book", description: "Quarter Demy Commercial Ledger & Invoice Book (4 out of 18×22 Sheet)", sortOrder: 6 },
+  { sizeId: "1-5", name: "1/5", dimensions: '6.00" × 7.90"', widthInch: 6.0, heightInch: 7.9, rawSheetWidth: 18, rawSheetHeight: 22, yieldPerSheet: 6, group: "Fractional Demy", tag: "1/5th Demy Slip", description: "Fifth Demy Delivery & Estimate Book (6 out of 18×22 Sheet)", sortOrder: 7 },
+  { sizeId: "1-6", name: "1/6", dimensions: '7.00" × 8.50"', widthInch: 7.0, heightInch: 8.5, rawSheetWidth: 18, rawSheetHeight: 22, yieldPerSheet: 6, group: "Fractional Demy", tag: "1/6th Demy Slip", description: "Sixth Demy Service & Gate Pass Book (6 out of 18×22 Sheet)", sortOrder: 8 },
+  { sizeId: "1-8", name: "1/8", dimensions: '5.50" × 7.00"', widthInch: 5.5, heightInch: 7.0, rawSheetWidth: 18, rawSheetHeight: 22, yieldPerSheet: 8, group: "Fractional Demy", tag: "1/8th Demy Standard", description: "Traditional 1/8 Demy Retail Counter Bill Book (8 out of 18×22 Sheet)", sortOrder: 9 },
+  { sizeId: "1-10", name: "1/10", dimensions: '3.60" × 6.00"', widthInch: 3.6, heightInch: 6.0, rawSheetWidth: 18, rawSheetHeight: 22, yieldPerSheet: 10, group: "Fractional Demy", tag: "1/10th Demy Memo", description: "Compact 1/10 Demy Cash Slip & Token Book (10 out of 18×22 Sheet)", sortOrder: 10 },
+  { sizeId: "1-12", name: "1/12", dimensions: '4.13" × 7.09"', widthInch: 4.13, heightInch: 7.09, rawSheetWidth: 18, rawSheetHeight: 22, yieldPerSheet: 12, group: "Fractional Demy", tag: "1/12th Demy Challan", description: "Slim 1/12 Demy Delivery Challan Book (12 out of 18×22 Sheet)", sortOrder: 11 },
+  { sizeId: "1-16", name: "1/16", dimensions: '4.13" × 5.12"', widthInch: 4.13, heightInch: 5.12, rawSheetWidth: 18, rawSheetHeight: 22, yieldPerSheet: 16, group: "Fractional Demy", tag: "1/16th Demy Token", description: "Mini 1/16 Demy Token & Coupon Book (16 out of 18×22 Sheet)", sortOrder: 12 },
+  { sizeId: "4.5x11", name: '4.5" × 11"', dimensions: '4.50" × 11.00"', widthInch: 4.5, heightInch: 11.0, rawSheetWidth: 18, rawSheetHeight: 22, yieldPerSheet: 8, group: "Specialty", tag: "Slim Counter Book", description: "Slim Counter Bill Book (8 out of 18×22 Sheet)", sortOrder: 13 },
+];
+
+function formatBookDimensions(w, h) {
+  return `${Number(w).toFixed(2)}" × ${Number(h).toFixed(2)}"`;
+}
+
+// GET /api/masters/book-sizes
+export async function getBookSizes(req, res) {
+  try {
+    const totalCount = await BookSizeMaster.countDocuments();
+    if (totalCount === 0) {
+      await BookSizeMaster.insertMany(DEFAULT_BOOK_SIZES_SEED);
+    }
+
+    const sizes = await BookSizeMaster.find({ isActive: true })
+      .sort({ sortOrder: 1, createdAt: 1 })
+      .lean();
+
+    const formatted = sizes.map((s) => ({
+      ...s,
+      id: s.sizeId,
+    }));
+
+    return res.json({ success: true, count: formatted.length, data: formatted });
+  } catch (error) {
+    console.error("Get Book Sizes error:", error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+// POST /api/masters/book-sizes (Admin Only)
+export async function createBookSize(req, res) {
+  try {
+    const {
+      sizeId,
+      name,
+      widthInch,
+      heightInch,
+      rawSheetWidth = 18,
+      rawSheetHeight = 22,
+      yieldPerSheet = 4,
+      group = "ISO A-Series",
+      tag = "",
+      description = "",
+      popular = false,
+    } = req.body || {};
+
+    if (!name || !String(name).trim() || !widthInch || !heightInch) {
+      return res.status(400).json({
+        success: false,
+        message: "Size name, width (inch), and height (inch) are required.",
+      });
+    }
+
+    const cleanName = String(name).trim();
+    const rawId = sizeId && String(sizeId).trim()
+      ? String(sizeId).trim()
+      : cleanName.replace(/[^a-zA-Z0-9.]+/g, "-").replace(/^-|-$/g, "");
+    const normalizedId = rawId.toLowerCase();
+    const dims = formatBookDimensions(widthInch, heightInch);
+
+    const existing = await BookSizeMaster.findOne({ sizeId: normalizedId });
+    if (existing) {
+      if (existing.isActive) {
+        return res.status(409).json({
+          success: false,
+          message: `Book size ID '${normalizedId}' already exists.`,
+        });
+      }
+      existing.name = cleanName;
+      existing.dimensions = dims;
+      existing.widthInch = Number(widthInch);
+      existing.heightInch = Number(heightInch);
+      existing.rawSheetWidth = Number(rawSheetWidth) || 18;
+      existing.rawSheetHeight = Number(rawSheetHeight) || 22;
+      existing.yieldPerSheet = Number(yieldPerSheet) || 4;
+      existing.group = String(group).trim() || "ISO A-Series";
+      existing.tag = String(tag || "").trim();
+      existing.description = description || "";
+      existing.popular = Boolean(popular);
+      existing.isActive = true;
+      await existing.save();
+
+      return res.status(201).json({
+        success: true,
+        message: `Book size '${cleanName}' created successfully.`,
+        data: { ...existing.toObject(), id: existing.sizeId },
+      });
+    }
+
+    const count = await BookSizeMaster.countDocuments();
+    const created = await BookSizeMaster.create({
+      sizeId: normalizedId,
+      name: cleanName,
+      dimensions: dims,
+      widthInch: Number(widthInch),
+      heightInch: Number(heightInch),
+      rawSheetWidth: Number(rawSheetWidth) || 18,
+      rawSheetHeight: Number(rawSheetHeight) || 22,
+      yieldPerSheet: Number(yieldPerSheet) || 4,
+      group: String(group).trim() || "ISO A-Series",
+      tag: String(tag || "").trim(),
+      description:
+        description ||
+        `${cleanName} (${yieldPerSheet} out of ${rawSheetWidth}×${rawSheetHeight} Sheet)`,
+      popular: Boolean(popular),
+      sortOrder: count + 1,
+      isActive: true,
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: `Book size '${cleanName}' created successfully.`,
+      data: { ...created.toObject(), id: created.sizeId },
+    });
+  } catch (error) {
+    console.error("Create Book Size error:", error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+// PUT /api/masters/book-sizes/:sizeId (Admin Only)
+export async function updateBookSize(req, res) {
+  try {
+    const { sizeId } = req.params;
+    const {
+      name,
+      widthInch,
+      heightInch,
+      rawSheetWidth,
+      rawSheetHeight,
+      yieldPerSheet,
+      group,
+      tag,
+      description,
+      popular,
+    } = req.body || {};
+
+    const doc = await BookSizeMaster.findOne({ sizeId: sizeId.toLowerCase() });
+    if (!doc) {
+      return res.status(404).json({ success: false, message: "Book size not found." });
+    }
+
+    if (name !== undefined && String(name).trim()) doc.name = String(name).trim();
+    if (widthInch !== undefined) doc.widthInch = Number(widthInch);
+    if (heightInch !== undefined) doc.heightInch = Number(heightInch);
+    if (widthInch !== undefined || heightInch !== undefined) {
+      doc.dimensions = formatBookDimensions(doc.widthInch, doc.heightInch);
+    }
+    if (rawSheetWidth !== undefined) doc.rawSheetWidth = Number(rawSheetWidth);
+    if (rawSheetHeight !== undefined) doc.rawSheetHeight = Number(rawSheetHeight);
+    if (yieldPerSheet !== undefined) doc.yieldPerSheet = Number(yieldPerSheet);
+    if (group !== undefined) doc.group = String(group).trim() || "ISO A-Series";
+    if (tag !== undefined) doc.tag = String(tag).trim();
+    if (description !== undefined) doc.description = description;
+    if (popular !== undefined) doc.popular = Boolean(popular);
+
+    await doc.save();
+
+    return res.json({
+      success: true,
+      message: `Book size '${doc.name}' updated.`,
+      data: { ...doc.toObject(), id: doc.sizeId },
+    });
+  } catch (error) {
+    console.error("Update Book Size error:", error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+// DELETE /api/masters/book-sizes/:sizeId (Admin Only)
+export async function deleteBookSize(req, res) {
+  try {
+    const { sizeId } = req.params;
+    const deleted = await BookSizeMaster.findOneAndUpdate(
+      { sizeId: sizeId.toLowerCase() },
+      { $set: { isActive: false } },
+      { new: true }
+    );
+
+    if (!deleted) {
+      return res.status(404).json({ success: false, message: "Book size not found." });
+    }
+
+    return res.json({
+      success: true,
+      message: `Book size '${deleted.name}' deleted.`,
+    });
+  } catch (error) {
+    console.error("Delete Book Size error:", error);
     return res.status(500).json({ success: false, message: error.message });
   }
 }

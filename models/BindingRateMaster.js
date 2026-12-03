@@ -30,6 +30,22 @@ const bindingRateSchema = new mongoose.Schema(
       required: true,
       min: 0,
     },
+    plyRates: {
+      1: { type: Number, min: 0 },
+      2: { type: Number, min: 0 },
+      3: { type: Number, min: 0 },
+      4: { type: Number, min: 0 },
+    },
+    sizePlyRates: [
+      {
+        sizeId: { type: String, required: true, trim: true, lowercase: true },
+        sizeName: { type: String, trim: true, default: "" },
+        ply1: { type: Number, min: 0 },
+        ply2: { type: Number, min: 0 },
+        ply3: { type: Number, min: 0 },
+        ply4: { type: Number, min: 0 },
+      },
+    ],
     unitType: {
       type: String,
       default: "per_book", // "per_book", "per_pad", "per_piece", "per_order"

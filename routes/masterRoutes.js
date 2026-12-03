@@ -14,6 +14,10 @@ import {
   deleteBindingRate,
   getFinishingRates,
   updateFinishingRate,
+  getBookSizes,
+  createBookSize,
+  updateBookSize,
+  deleteBookSize,
 } from "../controllers/masterController.js";
 import { requireManagerOrAdmin } from "../middleware/authMiddleware.js";
 
@@ -40,5 +44,11 @@ router.delete("/binding-rates/:bindingCode", requireManagerOrAdmin, deleteBindin
 // Finishing Rates (Numbering & Punching)
 router.get("/finishing-rates", getFinishingRates);
 router.put("/finishing-rates/:serviceKey", requireManagerOrAdmin, updateFinishingRate);
+
+// Book Sizes (Sales Bill Book Dimensions & Raw Sheet Mapping)
+router.get("/book-sizes", getBookSizes);
+router.post("/book-sizes", requireManagerOrAdmin, createBookSize);
+router.put("/book-sizes/:sizeId", requireManagerOrAdmin, updateBookSize);
+router.delete("/book-sizes/:sizeId", requireManagerOrAdmin, deleteBookSize);
 
 export default router;
