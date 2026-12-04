@@ -12,13 +12,44 @@ function ensureDbConnected(res) {
   return true;
 }
 
+const VALID_SERVICE_TYPES = ["offset", "digital", "mini-offset", "flex"];
+
+function normalizeServiceType(val) {
+  if (val && VALID_SERVICE_TYPES.includes(val)) return val;
+  return "offset";
+}
+
 // GET /api/categories
 export async function getCategories(req, res) {
   try {
     if (!ensureDbConnected(res)) return;
 
-    const categories = await Category.find().sort({ createdAt: 1 }).lean();
-    return res.json({ success: true, count: categories.length, data: categories });
+    const { serviceType } = req.query || {};
+    const query = {};
+
+    if (serviceType && VALID_SERVICE_TYPES.includes(serviceType)) {
+      if (serviceType === "offset") {
+        query.$or = [
+          { serviceType: "offset" },
+          { serviceType: { $exists: false } },
+          { serviceType: null },
+          { serviceType: "" },
+        ];
+      } else {
+        query.serviceType = serviceType;
+      }
+    }
+
+    const categories = await Category.find(query)
+      .sort({ displayOrder: 1, createdAt: 1 })
+      .lean();
+
+    const normalized = categories.map((c) => ({
+      ...c,
+      serviceType: normalizeServiceType(c.serviceType),
+    }));
+
+    return res.json({ success: true, count: normalized.length, data: normalized });
   } catch (error) {
     console.error("MongoDB Get categories error:", error);
     return res.status(500).json({
@@ -57,13 +88,16 @@ export async function createCategory(req, res) {
   try {
     if (!ensureDbConnected(res)) return;
 
-    const { name, image, description } = req.body || {};
-    if (!name) {
+    const { name, image, description, serviceType, displayOrder } = req.body || {};
+    if (!name || !String(name).trim()) {
       return res.status(400).json({ success: false, message: "Category name is required." });
     }
 
-    const id = req.body.id || name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-    const slug = req.body.slug || id;
+    const cleanName = String(name).trim();
+    const id =
+      (req.body.id && String(req.body.id).trim()) ||
+      cleanName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+    const slug = (req.body.slug && String(req.body.slug).trim()) || id;
 
     const existing = await Category.findOne({ $or: [{ id }, { slug }] });
     if (existing) {
@@ -73,13 +107,15 @@ export async function createCategory(req, res) {
     const categoryData = {
       id,
       slug,
-      name,
+      name: cleanName,
       image: image || "/assets/images/categories (1).webp",
       description: description || "",
+      serviceType: normalizeServiceType(serviceType),
+      displayOrder: Number.isFinite(Number(displayOrder)) ? Number(displayOrder) : 0,
     };
 
     const newCategory = await Category.create(categoryData);
-    console.log(`✅ [MongoDB] Category created: ${newCategory.id} (${newCategory.name})`);
+    console.log(`✅ [MongoDB] Category created: ${newCategory.id} (${newCategory.name}) [${newCategory.serviceType}]`);
     return res.status(201).json({ success: true, data: newCategory });
   } catch (error) {
     console.error("MongoDB Create category error:", error);
@@ -96,18 +132,31 @@ export async function updateCategory(req, res) {
     if (!ensureDbConnected(res)) return;
 
     const { id } = req.params;
+    const updateFields = { ...(req.body || {}) };
+    delete updateFields._id;
+    delete updateFields.__v;
+    delete updateFields.createdAt;
+    delete updateFields.updatedAt;
+
+    if (updateFields.serviceType !== undefined) {
+      updateFields.serviceType = normalizeServiceType(updateFields.serviceType);
+    }
+    if (updateFields.name !== undefined) {
+      updateFields.name = String(updateFields.name).trim();
+    }
 
     const updated = await Category.findOneAndUpdate(
       { $or: [{ id }, { slug: id }] },
-      { $set: req.body },
-      { returnDocument: "after" }
+      { $set: updateFields },
+      { returnDocument: "after", runValidators: true }
     ).lean();
 
     if (!updated) {
       return res.status(404).json({ success: false, message: "Category not found in MongoDB." });
     }
 
-    console.log(`✅ [MongoDB] Category updated: ${updated.id} (${updated.name})`);
+    updated.serviceType = normalizeServiceType(updated.serviceType);
+    console.log(`✅ [MongoDB] Category updated: ${updated.id} (${updated.name}) [${updated.serviceType}]`);
     return res.json({ success: true, data: updated });
   } catch (error) {
     console.error("MongoDB Update category error:", error);

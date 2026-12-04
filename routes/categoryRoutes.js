@@ -6,16 +6,16 @@ import {
   updateCategory,
   deleteCategory,
 } from "../controllers/categoryController.js";
-import { requireAdmin } from "../middleware/authMiddleware.js";
+import { requireManagerOrAdmin } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
 
 router.get("/", getCategories);
 router.get("/:id", getCategoryById);
 
-// Admin-only mutation endpoints
-router.post("/", requireAdmin, createCategory);
-router.put("/:id", requireAdmin, updateCategory);
-router.delete("/:id", requireAdmin, deleteCategory);
+// Manager & Admin mutation endpoints
+router.post("/", requireManagerOrAdmin, createCategory);
+router.put("/:id", requireManagerOrAdmin, updateCategory);
+router.delete("/:id", requireManagerOrAdmin, deleteCategory);
 
 export default router;

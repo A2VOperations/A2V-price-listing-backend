@@ -6,16 +6,16 @@ import {
   updateProduct,
   deleteProduct,
 } from "../controllers/productController.js";
-import { requireAdmin } from "../middleware/authMiddleware.js";
+import { requireManagerOrAdmin } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
 
 router.get("/", getProducts);
 router.get("/:slugOrId", getProductBySlug);
 
-// Admin-only mutation endpoints
-router.post("/", requireAdmin, createProduct);
-router.put("/:id", requireAdmin, updateProduct);
-router.delete("/:id", requireAdmin, deleteProduct);
+// Manager & Admin mutation endpoints
+router.post("/", requireManagerOrAdmin, createProduct);
+router.put("/:id", requireManagerOrAdmin, updateProduct);
+router.delete("/:id", requireManagerOrAdmin, deleteProduct);
 
 export default router;

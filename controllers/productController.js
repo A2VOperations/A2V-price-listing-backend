@@ -168,16 +168,30 @@ export async function createProduct(req, res) {
   try {
     if (!ensureDbConnected(res)) return;
 
-    const body = req.body || {};
-    if (!body.name) {
+    const body = { ...(req.body || {}) };
+    delete body._id;
+    delete body.__v;
+    if (!body.name || !String(body.name).trim()) {
       return res.status(400).json({ success: false, message: "Product name is required." });
     }
 
-    const id = body.id || `AP-${Date.now().toString().slice(-6)}`;
-    const slug = body.slug || body.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+    const cleanName = String(body.name).trim();
+    const id = (body.id && String(body.id).trim()) || `AP-${Date.now().toString().slice(-6)}`;
+    const slug =
+      (body.slug && String(body.slug).trim()) ||
+      cleanName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+
+    const existing = await Product.findOne({ $or: [{ id }, { slug }] }).lean();
+    if (existing) {
+      return res.status(400).json({
+        success: false,
+        message: `A product with ID "${id}" or slug "${slug}" already exists.`,
+      });
+    }
 
     const newProductData = {
       ...body,
+      name: cleanName,
       id,
       slug,
       quantityType: body.quantityType || "incremental",
@@ -205,10 +219,15 @@ export async function updateProduct(req, res) {
     if (!ensureDbConnected(res)) return;
 
     const { id } = req.params;
+    const updateFields = { ...(req.body || {}) };
+    delete updateFields._id;
+    delete updateFields.__v;
+    delete updateFields.createdAt;
+    delete updateFields.updatedAt;
 
     const updated = await Product.findOneAndUpdate(
       { $or: [{ id }, { slug: id }] },
-      { $set: req.body },
+      { $set: updateFields },
       { returnDocument: "after" }
     ).lean();
 

@@ -27,6 +27,16 @@ const categorySchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    serviceType: {
+      type: String,
+      enum: ["offset", "digital", "mini-offset", "flex"],
+      default: "offset",
+      index: true,
+    },
+    displayOrder: {
+      type: Number,
+      default: 0,
+    },
   },
   {
     timestamps: true,
