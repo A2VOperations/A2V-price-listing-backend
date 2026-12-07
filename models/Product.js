@@ -84,6 +84,10 @@ const productSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.Mixed,
       default: {},
     },
+    combinationPrices: {
+      type: [mongoose.Schema.Types.Mixed],
+      default: [],
+    },
     quantityPricingTiers: {
       type: [mongoose.Schema.Types.Mixed],
       default: [],
