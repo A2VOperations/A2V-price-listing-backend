@@ -72,6 +72,27 @@ function sanitizeProductForSales(product) {
     });
   }
 
+  if (Array.isArray(p.options)) {
+    p.options = p.options.map((opt) => {
+      const optCopy = { ...opt };
+      if (Array.isArray(optCopy.values)) {
+        optCopy.values = optCopy.values.map((val) => {
+          const vCopy = { ...val };
+          delete vCopy.lastPrice;
+          if (Array.isArray(vCopy.quantityPrices)) {
+            vCopy.quantityPrices = vCopy.quantityPrices.map((qp) => {
+              const qCopy = { ...qp };
+              delete qCopy.lastPrice;
+              return qCopy;
+            });
+          }
+          return vCopy;
+        });
+      }
+      return optCopy;
+    });
+  }
+
   if (p.variantDetails && typeof p.variantDetails === "object") {
     const vd = {};
     for (const [k, v] of Object.entries(p.variantDetails)) {
