@@ -18,6 +18,10 @@ import {
   createBookSize,
   updateBookSize,
   deleteBookSize,
+  getStickerRates,
+  createStickerRate,
+  updateStickerRate,
+  deleteStickerRate,
 } from "../controllers/masterController.js";
 import { requireManagerOrAdmin } from "../middleware/authMiddleware.js";
 
@@ -50,5 +54,11 @@ router.get("/book-sizes", getBookSizes);
 router.post("/book-sizes", requireManagerOrAdmin, createBookSize);
 router.put("/book-sizes/:sizeId", requireManagerOrAdmin, updateBookSize);
 router.delete("/book-sizes/:sizeId", requireManagerOrAdmin, deleteBookSize);
+
+// Sticker / Label / Card Sheet Rates
+router.get("/sticker-rates", getStickerRates);
+router.post("/sticker-rates", requireManagerOrAdmin, createStickerRate);
+router.put("/sticker-rates/:id", requireManagerOrAdmin, updateStickerRate);
+router.delete("/sticker-rates/:id", requireManagerOrAdmin, deleteStickerRate);
 
 export default router;

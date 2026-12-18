@@ -5,6 +5,8 @@ import PrintingRateMaster from "../models/PrintingRateMaster.js";
 import BindingRateMaster from "../models/BindingRateMaster.js";
 import FinishingRateMaster from "../models/FinishingRateMaster.js";
 import BookSizeMaster from "../models/BookSizeMaster.js";
+import StickerSheetRate from "../models/StickerSheetRate.js";
+import { seedStickerRates } from "../scripts/seedStickerRates.js";
 import { verifyToken } from "../utils/authUtils.js";
 
 function getRequesterRole(req) {
@@ -871,6 +873,155 @@ export async function deleteBookSize(req, res) {
     });
   } catch (error) {
     console.error("Delete Book Size error:", error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+// ----------------- STICKER / LABEL / CARD SHEET RATES -----------------
+
+function sanitizeSlabs(rawSlabs) {
+  if (!Array.isArray(rawSlabs) || rawSlabs.length === 0) return [];
+  return rawSlabs
+    .map((s) => ({
+      label: String(s.label || "").trim(),
+      minQty: Math.max(1, Number(s.minQty) || 1),
+      maxQty: s.maxQty === null || s.maxQty === "" || s.maxQty === undefined ? null : Number(s.maxQty),
+      a2vRate: Math.max(0, Number(s.a2vRate) || 0),
+      clientRate:
+        s.clientRate === null || s.clientRate === "" || s.clientRate === undefined
+          ? null
+          : Math.max(0, Number(s.clientRate)),
+    }))
+    .filter((s) => s.label);
+}
+
+// GET /api/masters/sticker-rates
+export async function getStickerRates(req, res) {
+  try {
+    const totalCount = await StickerSheetRate.countDocuments({});
+    if (totalCount === 0) {
+      await seedStickerRates();
+    }
+
+    const { category, sheetSize } = req.query;
+    const query = { isActive: true };
+    if (category) query.category = String(category).toLowerCase().trim();
+    if (sheetSize) query.sheetSize = String(sheetSize).trim();
+
+    const rates = await StickerSheetRate.find(query)
+      .sort({ category: 1, sheetSize: -1, sortOrder: 1, sheetType: 1 })
+      .lean();
+
+    return res.json({ success: true, count: rates.length, data: rates });
+  } catch (error) {
+    console.error("Get Sticker Rates error:", error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+// POST /api/masters/sticker-rates (Manager or Admin)
+export async function createStickerRate(req, res) {
+  try {
+    const { category, sheetSize, sheetType, sortOrder, slabs } = req.body;
+    if (!category || !sheetSize || !sheetType) {
+      return res.status(400).json({
+        success: false,
+        message: "category, sheetSize, and sheetType are required.",
+      });
+    }
+
+    const cleanSlabs = sanitizeSlabs(slabs);
+    if (cleanSlabs.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "At least one valid quantity slab is required.",
+      });
+    }
+
+    const created = await StickerSheetRate.create({
+      category: String(category).toLowerCase().trim(),
+      sheetSize: String(sheetSize).trim(),
+      sheetType: String(sheetType).trim(),
+      sortOrder: Number(sortOrder) || 0,
+      slabs: cleanSlabs,
+      isActive: true,
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: `Sheet rate '${created.sheetType}' created.`,
+      data: created,
+    });
+  } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: "This sheet type already exists for the selected category and sheet size.",
+      });
+    }
+    console.error("Create Sticker Rate error:", error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+// PUT /api/masters/sticker-rates/:id (Manager or Admin)
+export async function updateStickerRate(req, res) {
+  try {
+    const { id } = req.params;
+    const doc = await StickerSheetRate.findById(id);
+    if (!doc) {
+      return res.status(404).json({ success: false, message: "Sticker sheet rate not found." });
+    }
+
+    const { category, sheetSize, sheetType, sortOrder, slabs, isActive } = req.body;
+    if (category !== undefined) doc.category = String(category).toLowerCase().trim();
+    if (sheetSize !== undefined) doc.sheetSize = String(sheetSize).trim();
+    if (sheetType !== undefined) doc.sheetType = String(sheetType).trim();
+    if (sortOrder !== undefined) doc.sortOrder = Number(sortOrder) || 0;
+    if (isActive !== undefined) doc.isActive = Boolean(isActive);
+    if (slabs !== undefined) {
+      const cleanSlabs = sanitizeSlabs(slabs);
+      if (cleanSlabs.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: "At least one valid quantity slab is required.",
+        });
+      }
+      doc.slabs = cleanSlabs;
+    }
+
+    await doc.save();
+
+    return res.json({
+      success: true,
+      message: `Sheet rate '${doc.sheetType}' updated.`,
+      data: doc,
+    });
+  } catch (error) {
+    console.error("Update Sticker Rate error:", error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+// DELETE /api/masters/sticker-rates/:id (Manager or Admin)
+export async function deleteStickerRate(req, res) {
+  try {
+    const { id } = req.params;
+    const deleted = await StickerSheetRate.findByIdAndUpdate(
+      id,
+      { $set: { isActive: false } },
+      { new: true }
+    );
+    if (!deleted) {
+      return res.status(404).json({ success: false, message: "Sticker sheet rate not found." });
+    }
+
+    return res.json({
+      success: true,
+      message: `Sheet rate '${deleted.sheetType}' deleted.`,
+    });
+  } catch (error) {
+    console.error("Delete Sticker Rate error:", error);
     return res.status(500).json({ success: false, message: error.message });
   }
 }
