@@ -6,6 +6,7 @@ import authRoutes from "./authRoutes.js";
 import userRoutes from "./userRoutes.js";
 import masterRoutes from "./masterRoutes.js";
 import quotationRoutes from "./quotationRoutes.js";
+import submittedQuoteRoutes from "./submittedQuoteRoutes.js";
 
 const router = express.Router();
 
@@ -16,5 +17,6 @@ router.use("/products", productRoutes);
 router.use("/upload", uploadRoutes);
 router.use("/masters", masterRoutes);
 router.use("/quotations", quotationRoutes);
+router.use("/submitted-quotes", submittedQuoteRoutes);
 
 export default router;
