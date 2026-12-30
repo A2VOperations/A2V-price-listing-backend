@@ -472,6 +472,7 @@ export async function createBindingRate(req, res) {
       unitType = "per_book",
       includesCoverAndGatta = true,
       description = "",
+      image = "",
     } = req.body || {};
 
     if (!bindingType || !String(bindingType).trim()) {
@@ -506,6 +507,7 @@ export async function createBindingRate(req, res) {
       existing.unitType = unitType || "per_book";
       existing.includesCoverAndGatta = Boolean(includesCoverAndGatta);
       existing.description = description || "";
+      existing.image = image || "";
       existing.isActive = true;
       await existing.save();
       return res.status(201).json({
@@ -525,6 +527,7 @@ export async function createBindingRate(req, res) {
       unitType: unitType || "per_book",
       includesCoverAndGatta: Boolean(includesCoverAndGatta),
       description: description || "",
+      image: image || "",
       isActive: true,
     });
 
@@ -552,6 +555,7 @@ export async function updateBindingRate(req, res) {
       unitType,
       includesCoverAndGatta,
       description,
+      image,
     } = req.body || {};
 
     if (ratePerUnit !== undefined && (isNaN(Number(ratePerUnit)) || Number(ratePerUnit) < 0)) {
@@ -586,6 +590,9 @@ export async function updateBindingRate(req, res) {
     }
     if (description !== undefined) {
       updateFields.description = description;
+    }
+    if (image !== undefined) {
+      updateFields.image = String(image || "").trim();
     }
 
     if (Object.keys(updateFields).length === 0) {
