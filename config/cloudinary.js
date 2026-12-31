@@ -1,12 +1,14 @@
 import { v2 as cloudinary } from "cloudinary";
 
-// Configure Cloudinary with environment variables
-cloudinary.config({
-  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-  api_key: process.env.CLOUDINARY_API_KEY,
-  api_secret: process.env.CLOUDINARY_API_SECRET,
-  secure: true,
-});
+// Configure Cloudinary lazily so env vars loaded by dotenv are always picked up
+const ensureCloudinaryConfigured = () => {
+  cloudinary.config({
+    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+    api_key: process.env.CLOUDINARY_API_KEY,
+    api_secret: process.env.CLOUDINARY_API_SECRET,
+    secure: true,
+  });
+};
 
 /**
  * Check if all required Cloudinary environment variables are set
@@ -34,6 +36,8 @@ export const uploadBufferToCloudinary = (buffer, options = {}) => {
         )
       );
     }
+
+    ensureCloudinaryConfigured();
 
     const uploadStream = cloudinary.uploader.upload_stream(
       {
